@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HeatRoute — walk in the shade that exists right now</title>
+<style>
+:root{--ink:#1d2733;--paper:#faf6ee;--accent:#0e7a5f;--hot:#d64524;--cool:#14708c;--card:#fff;--line:#e5dcc9}
+*{box-sizing:border-box}body{margin:0;font-family:Georgia,'Times New Roman',serif;background:var(--paper);color:var(--ink)}
+header{padding:22px 28px 8px;display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:10px}
+h1{margin:0;font-size:40px;letter-spacing:-.5px}h1 span{color:var(--hot)}
+.tag{font-style:italic;color:#5b6a77;max-width:560px;margin:4px 0 0}
+main{display:grid;grid-template-columns:1fr 330px;gap:18px;padding:16px 28px 28px}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.mapwrap{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 6px 24px rgba(60,45,20,.08)}
+canvas{width:100%;height:auto;display:block;border-radius:8px;cursor:crosshair}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:#5b6a77;padding:10px 4px 2px;font-family:system-ui}
+.dot{display:inline-block;width:22px;height:5px;border-radius:3px;vertical-align:middle;margin-right:6px}
+.panel{display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 6px 24px rgba(60,45,20,.06)}
+.card h2{margin:0 0 10px;font-size:17px}
+label{font-family:system-ui;font-size:13px;color:#5b6a77;display:block;margin:10px 0 4px}
+input[type=range]{width:100%;accent-color:var(--hot)}
+select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font-family:system-ui;background:#fff}
+.big{font-size:30px;font-weight:bold}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:center}
+.vs div{border-radius:10px;padding:10px 6px}
+.vs .short{background:#fdeee9}.vs .cool{background:#e6f3f1}
+.vs small{font-family:system-ui;color:#5b6a77;display:block}
+.vs b{font-size:22px}
+button{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:10px 14px;font-family:system-ui;font-weight:600;cursor:pointer;width:100%}
+button:hover{background:#0a624c}
+.note{font-size:13.5px;line-height:1.5;color:#43525f}
+.bar{height:10px;background:#f3d9c8;border-radius:6px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--accent)}
+footer{padding:0 28px 26px;color:#8a94a0;font-size:13px;font-family:system-ui}
+</style></head><body>
+<header>
+  <div><h1>Heat<span>Route</span></h1>
+  <p class="tag">Maps route you by distance. HeatRoute routes you by the shade that exists <em>at this hour</em> — building and tree shadows that move as the sun does.</p></div>
+  <div style="text-align:right"><div class="big" id="clock">14:00</div><div class="note" id="airtemp"></div></div>
+</header>
+<main>
+  <section class="mapwrap">
+    <canvas id="map" width="1120" height="720" aria-label="City heat map with shortest and coolest walking routes"></canvas>
+    <div class="legend">
+      <span><i class="dot" style="background:#d64524"></i>Shortest route</span>
+      <span><i class="dot" style="background:#0e7a5f"></i>Coolest route</span>
+      <span>● start&nbsp;&nbsp;◆ destination — click the map to move them</span>
+      <span>Colour = feels-like temperature</span>
+    </div>
+  </section>
+  <aside class="panel">
+    <div class="card"><h2>When &amp; who</h2>
+      <label for="hour">Time of day — watch the shade move</label>
+      <input id="hour" type="range" min="7" max="19" step="0.25" value="14">
+      <label for="profile">Walking as</label>
+      <select id="profile">
+        <option value="adult">Adult</option>
+        <option value="senior" selected>Senior (65+)</option>
+        <option value="child">Child</option>
+        <option value="asthma">Asthma / heat-sensitive</option>
+      </select>
+      <label><input type="checkbox" id="heat" checked> Show heat overlay</label>
+    </div>
+    <div class="card"><h2>Shortest vs coolest</h2>
+      <div class="vs">
+        <div class="short"><small>SHORTEST</small><b id="s-sun">–</b><small>min in direct sun</small><small id="s-meta"></small></div>
+        <div class="cool"><small>COOLEST</small><b id="c-sun">–</b><small>min in direct sun</small><small id="c-meta"></small></div>
+      </div>
+      <p class="note" id="verdict" style="margin:12px 0 0"></p>
+      <label>Coolest route in shade</label>
+      <div class="bar"><i id="shadebar" style="width:0%"></i></div>
+      <button id="walk">▶ Walk the coolest route</button>
+    </div>
+    <div class="card"><h2>Why it matters</h2>
+      <p class="note">Heat is the deadliest weather hazard for older adults, yet every mainstream map still optimises only for minutes. A few extra metres through moving shade can cut direct-sun time by more than half — if the router knows where the shadows are <em>now</em>, not where they were at noon.</p>
+      <p class="note">Everything runs locally: sun geometry, shadow casting and heat-weighted A* — no account, no API, no data leaves the browser.</p>
+    </div>
+  </aside>
+</main>
+<footer>HeatRoute · GenHacks 2026 — Healthcare &amp; Environmental track · Prototype city is simulated; the routing engine is real.</footer>
+<script src="core.js"></script>
+<script>
+const city = HeatCore.makeCity();
+let start = {x:2,y:35}, goal = {x:53,y:0}, placing = 'goal', walker = null, plan = null;
+const cv = document.getElementById('map'), ctx = cv.getContext('2d');
+const cw = cv.width / HeatCore.W, ch = cv.height / HeatCore.H;
+const $ = id => document.getElementById(id);
+
+function heatColor(t){ // 27C pale -> 43C deep red
+  const k = Math.max(0, Math.min(1, (t - 27) / 16));
+  const r = Math.round(246 - 30*k), g = Math.round(238 - 150*k), b = Math.round(205 - 160*k);
+  return `rgb(${r},${g},${b})`;
+}
+function draw(){
+  const hour = parseFloat($('hour').value);
+  plan = HeatCore.plan(city, hour, start, goal, $('profile').value);
+  const showHeat = $('heat').checked;
+  for (const c of city.cells){
+    const i = c.y*HeatCore.W + c.x;
+    ctx.fillStyle = c.water ? '#9fd3e0' : c.park ? '#bfe0b8' :
+      showHeat ? heatColor(plan.heat[i]) : '#efe8d8';
+    ctx.fillRect(c.x*cw, c.y*ch, cw+1, ch+1);
+    if (c.building){
+      const hgt = c.building;
+      ctx.fillStyle = 'rgba(90,70,50,.35)';
+      ctx.fillRect(c.x*cw+2, c.y*ch+3, cw, ch);
+      ctx.fillStyle = `hsl(32,32%,${78-hgt*7}%)`;
+      ctx.fillRect(c.x*cw+1, c.y*ch+1-hgt, cw-2, ch-2);
+    }
+    if (c.tree){
+      ctx.fillStyle = '#2e7d4f';
+      ctx.beginPath(); ctx.arc(c.x*cw+cw/2, c.y*ch+ch/2, cw*0.34, 0, 7); ctx.fill();
+      ctx.fillStyle = '#46a468';
+      ctx.beginPath(); ctx.arc(c.x*cw+cw/2-2, c.y*ch+ch/2-2, cw*0.2, 0, 7); ctx.fill();
+    }
+  }
+  const line = (path, color, width, dash) => {
+    if (!path) return;
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineJoin = 'round';
+    ctx.setLineDash(dash || []);
+    ctx.beginPath();
+    path.forEach((p,i)=> i ? ctx.lineTo(p.x*cw+cw/2, p.y*ch+ch/2) : ctx.moveTo(p.x*cw+cw/2, p.y*ch+ch/2));
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  line(plan.shortest.path, 'rgba(214,69,36,.85)', 5, [10,7]);
+  line(plan.coolest.path, '#ffffff', 9);
+  line(plan.coolest.path, '#0e7a5f', 6);
+  // markers
+  ctx.fillStyle = '#1d2733'; ctx.beginPath();
+  ctx.arc(start.x*cw+cw/2, start.y*ch+ch/2, 9, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui'; ctx.textAlign='center';
+  ctx.fillText('S', start.x*cw+cw/2, start.y*ch+ch/2+4);
+  ctx.save(); ctx.translate(goal.x*cw+cw/2, goal.y*ch+ch/2); ctx.rotate(Math.PI/4);
+  ctx.fillStyle = '#d64524'; ctx.fillRect(-8,-8,16,16); ctx.restore();
+  if (walker){
+    const p = plan.coolest.path[Math.min(walker, plan.coolest.path.length-1)];
+    ctx.font = '22px system-ui'; ctx.fillText('🚶', p.x*cw+cw/2, p.y*ch+ch/2+7);
+  }
+  // panel
+  const hh = Math.floor(hour), mm = Math.round((hour-hh)*60);
+  $('clock').textContent = `${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}`;
+  $('airtemp').textContent = `Air ${plan.sun.airTemp.toFixed(0)}°C · sun ${(plan.sun.elevation*100).toFixed(0)}% strength`;
+  const s = plan.shortest.stats, c = plan.coolest.stats;
+  if (s && c){
+    $('s-sun').textContent = s.sunMinutes; $('c-sun').textContent = c.sunMinutes;
+    $('s-meta').textContent = `${s.metres} m · ${s.minutes} min · ${s.shadePct}% shade`;
+    $('c-meta').textContent = `${c.metres} m · ${c.minutes} min · ${c.shadePct}% shade`;
+    const cut = s.sunMinutes > 0 ? Math.round(100*(1 - c.sunMinutes/s.sunMinutes)) : 0;
+    const extra = c.metres - s.metres;
+    $('verdict').innerHTML = cut > 0
+      ? `Walking <b>${extra} m further</b> cuts direct-sun time by <b>${cut}%</b> (${s.sunMinutes} → ${c.sunMinutes} min) and heat exposure from ${s.exposure} to ${c.exposure} degree-minutes.`
+      : `Right now the shortest way is already the cool way — shade is doing the work for you.`;
+    $('shadebar').style.width = c.shadePct + '%';
+  }
+}
+cv.addEventListener('click', ev => {
+  const r = cv.getBoundingClientRect();
+  const x = Math.floor((ev.clientX-r.left)/r.width*HeatCore.W);
+  const y = Math.floor((ev.clientY-r.top)/r.height*HeatCore.H);
+  const cell = city.at(x,y);
+  if (cell.building || cell.water) return;
+  if (placing === 'goal'){ goal = {x,y}; placing = 'start'; } else { start = {x,y}; placing = 'goal'; }
+  walker = null; draw();
+});
+['hour','profile','heat'].forEach(id => $(id).addEventListener('input', () => { walker = null; draw(); }));
+$('walk').addEventListener('click', () => {
+  walker = 0;
+  const tick = () => { if (walker === null) return; draw();
+    if (walker < plan.coolest.path.length - 1){ walker += 1; setTimeout(tick, 55); } };
+  tick();
+});
+draw();
+</script></body></html>
